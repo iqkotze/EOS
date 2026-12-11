@@ -1554,19 +1554,30 @@ async def fastapi_prediction_dataframe_get(
             forecast or reporting queries where alignment to the exact query window is
             more important than clock-round boundaries.
     """
+    title = "Prediction dataframe retrieval failed"
     resolved_end_datetime: DateTime | None
     resolved_start_datetime: DateTime | None
     for key in keys:
         if key not in get_prediction().record_keys:
-            raise HTTPException(status_code=404, detail=f"Key '{key}' is not available.")
+            raise EOSProblem(status=404, title=title, detail=f"Key '{key}' is not available.")
     if start_datetime is None:
         resolved_start_datetime = get_prediction().ems_start_datetime
     else:
-        resolved_start_datetime = to_datetime(start_datetime)
+        try:
+            resolved_start_datetime = to_datetime(start_datetime)
+        except (ValueError, OverflowError) as e:
+            raise EOSProblem(
+                status=400, title=title, detail=f"Invalid start datetime '{start_datetime}'"
+            ) from e
     if end_datetime is None:
         resolved_end_datetime = get_prediction().end_datetime
     else:
-        resolved_end_datetime = to_datetime(end_datetime)
+        try:
+            resolved_end_datetime = to_datetime(end_datetime)
+        except (ValueError, OverflowError) as e:
+            raise EOSProblem(
+                status=400, title=title, detail=f"Invalid end datetime '{end_datetime}'"
+            ) from e
 
     try:
         prediction_df = await get_prediction().keys_to_dataframe(
@@ -1580,10 +1591,10 @@ async def fastapi_prediction_dataframe_get(
             boundary=boundary,
             align_to_interval=align_to_interval,
         )
-    except Exception as e:
-        raise HTTPException(
-            status_code=400, detail=f"Error on prediction dataframe for '{key}': {e}"
-        )
+    except (TypeError, ValueError) as e:
+        raise EOSProblem(
+            status=400, title=title, detail=f"Error on prediction dataframe: {e}"
+        ) from e
 
     return PydanticDateTimeDataFrame.from_dataframe(prediction_df, tz=get_config().general.timezone)
 

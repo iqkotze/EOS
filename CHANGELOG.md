@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+### Fixed
+
+- `GET /v1/prediction/dataframe` answers an invalid `start_datetime` or `end_datetime` with
+  status 400 instead of 500, as the other prediction endpoints do. All its errors are problem
+  details, and a failed dataframe no longer names an arbitrary key in the message.
+  [#1652](https://github.com/Akkudoktor-EOS/EOS/issues/1652)
+
 ## 0.4.0rc6
 
 ### Fixed
