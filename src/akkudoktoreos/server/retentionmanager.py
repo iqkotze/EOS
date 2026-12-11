@@ -346,6 +346,8 @@ class RetentionManager:
                     logger.exception(
                         "RetentionManager: startup condition raised exception: {}", exc
                     )
+                    # A condition that raises counts as not ready and is evaluated again.
+                    ready = False
 
                 if ready:
                     break

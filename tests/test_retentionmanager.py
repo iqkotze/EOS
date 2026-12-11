@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable, Coroutine
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -210,8 +211,14 @@ class TestRetentionManager:
         manager.register("job1", MagicMock(), interval_attr="k")
         summary = manager._jobs["job1"].summary()
         assert set(summary.keys()) == {
-            "name", "interval_attr", "interval_s", "last_run_at",
-            "last_duration_s", "last_error", "run_count", "is_running",
+            "name",
+            "interval_attr",
+            "interval_s",
+            "last_run_at",
+            "last_duration_s",
+            "last_error",
+            "run_count",
+            "is_running",
         }
 
     def test_summary_interval_s_reflects_config(self) -> None:
@@ -439,10 +446,10 @@ class TestRetentionManager:
         await manager.tick()
         await asyncio.sleep(0)  # yield so ensure_future tasks are scheduled
         await asyncio.sleep(0)  # second yield ensures tasks have started
-        assert finished == []        # job still blocked
+        assert finished == []  # job still blocked
         barrier.set()
         await manager.shutdown()
-        assert finished == [True]    # job completed before shutdown returned
+        assert finished == [True]  # job completed before shutdown returned
 
     @pytest.mark.asyncio
     async def test_shutdown_waits_for_multiple_in_flight_tasks(self) -> None:
@@ -699,3 +706,77 @@ class TestRetentionManager:
         manager.register("job1", MagicMock(), interval_attr="k", on_exception=handler)
         await manager._run_job(manager._jobs["job1"])
         handler.assert_not_called()
+
+    # ------------------------------------------------------------------
+    # run – activation condition
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    async def _first_tick_after_activation(
+        activation_condition: Callable[[], bool] | Callable[[], Coroutine[Any, Any, bool]],
+    ) -> bool:
+        """Run the manager until its first tick and report whether the tick loop started.
+
+        Fails at once with the error of ``run()`` if it ends before the first tick.
+        """
+        manager = make_manager()
+        tick_started = asyncio.Event()
+
+        async def tick() -> None:
+            tick_started.set()
+
+        manager.tick = tick  # type: ignore[method-assign]
+        task = asyncio.create_task(
+            manager.run(
+                tick_interval=0.0,
+                activation_condition=activation_condition,
+                activation_check_interval=0.0,
+            )
+        )
+        tick_wait = asyncio.create_task(tick_started.wait())
+        try:
+            await asyncio.wait({task, tick_wait}, timeout=1.0, return_when=asyncio.FIRST_COMPLETED)
+            if task.done():
+                task.result()  # raises the error that ended run()
+            return tick_started.is_set()
+        finally:
+            tick_wait.cancel()
+            task.cancel()
+            await asyncio.gather(task, tick_wait, return_exceptions=True)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("asynchronous", [False, True])
+    async def test_run_retries_activation_condition_that_raises_first(
+        self, asynchronous: bool
+    ) -> None:
+        """A condition that raises on its first call is retried; the tick loop then starts."""
+        calls = 0
+
+        def condition() -> bool:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                raise RuntimeError("not ready yet")
+            return True
+
+        async def async_condition() -> bool:
+            return condition()
+
+        assert await self._first_tick_after_activation(
+            async_condition if asynchronous else condition
+        )
+        assert calls == 2
+
+    @pytest.mark.asyncio
+    async def test_run_waits_while_activation_condition_is_false(self) -> None:
+        """The tick loop starts only once the condition returns True."""
+        results = iter([False, False, True])
+        calls = 0
+
+        def condition() -> bool:
+            nonlocal calls
+            calls += 1
+            return next(results)
+
+        assert await self._first_tick_after_activation(condition)
+        assert calls == 3

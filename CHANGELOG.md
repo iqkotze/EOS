@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## Unreleased
 
+### Fixed
+
+- The server keeps waiting for the start of its periodic jobs (energy management, autosave,
+  cache cleanup, EOSdash supervision) when the startup condition of the retention manager
+  raises on its first evaluation. Before, the manager stopped with an `UnboundLocalError` and
+  none of the jobs ran.
+  [#1651](https://github.com/Akkudoktor-EOS/EOS/issues/1651)
+
 ## 0.4.0rc6
 
 ### Fixed
