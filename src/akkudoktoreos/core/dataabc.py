@@ -201,6 +201,20 @@ class DataRecord(DataABC, MutableMapping):
             keys_writable.extend(configured_keys)
         return keys_writable
 
+    @classmethod
+    def is_text_field(cls, key: str) -> bool:
+        """Check whether a key is a field that is declared as text.
+
+        Args:
+            key (str): The key to check.
+
+        Returns:
+            bool: True for a field of type `str` or `Optional[str]`. False for all other keys, also
+                for configured keys, whose values can have any type.
+        """
+        field = cls.model_fields.get(key)
+        return field is not None and field.annotation in (str, Optional[str])
+
     def _validate_key_writable(self, key: str) -> None:
         """Verify that a specified key exists and is writable in the current record keys.
 
@@ -1452,8 +1466,10 @@ class DataSequence(DataABC, DatabaseRecordProtocolMixin[DataRecordT], Generic[Da
 
         # Check for numeric values
         numeric_series = pd.to_numeric(series, errors="coerce")  # ensures float64, not object dtype
-        # Strings that are no numbers become NaN: only then the series is categorical.
-        is_numeric = bool((numeric_series.notna() | series.isna()).all())
+        # Strings that are no numbers become NaN: only then the series is categorical. In a field that
+        # is declared as text, numbers are categories too.
+        is_category = (numeric_series.isna() & series.notna()) | record_class.is_text_field(key)
+        is_numeric = not is_category.any()
 
         # Determine default fill method depending on dtype
         if fill_method is None:
