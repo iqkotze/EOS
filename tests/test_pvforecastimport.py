@@ -168,12 +168,25 @@ class TestImportOnAnotherTimeGrid:
         assert len(await provider.key_to_raw_series("pvforecast_dc_power")) == 8
 
     @pytest.mark.asyncio
-    async def test_import_of_later_values_leaves_no_gap_before_them(self, provider):
-        """An import that starts after the current time leaves no gap before its first value."""
-        start = get_ems().set_start_datetime(interval_seconds=900)
-        for minutes, power in ((-70, [5000.0] * 14), (45, [0.0])):
-            await provider.import_from_dict(
-                {"start_datetime": start.add(minutes=minutes), self.KEY: power}
+    @pytest.mark.parametrize(
+        "stored_from, imported_from, hours, expected",
+        [
+            (-70, 45, 1, [5000.0] * 3 + [0.0]),
+            # Fewer gaps in the past do not make up for one ahead.
+            (-225, -180, 4, [0.0] + [5000.0] * 3),
+            (-225, -180, 3, [5000.0] * 4),
+        ],
+    )
+    async def test_import_leaves_no_gap_ahead(
+        self, provider, stored_from, imported_from, hours, expected
+    ):
+        """An import that starts before or after the current time leaves no gap ahead."""
+        start = get_ems().set_start_datetime(interval_seconds=3600)
+        for minutes, power in ((stored_from, [5000.0] * 14), (imported_from, [0.0] * hours)):
+            await provider.import_from_dataframe(
+                pd.DataFrame({self.KEY: power}),
+                start_datetime=start.add(minutes=minutes),
+                interval=to_duration("1 hour"),
             )
         values = await bounded_forecast_array(
             provider,
@@ -182,7 +195,7 @@ class TestImportOnAnotherTimeGrid:
             end_datetime=start.add(hours=1),
             interval=to_duration(900),
         )
-        np.testing.assert_allclose(values, [5000.0] * 3 + [0.0])
+        np.testing.assert_allclose(values, expected)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

@@ -424,7 +424,8 @@ class PredictionImportProvider(
         Values that stay can also shorten the validity of the imported ones, for example hourly
         values from a quarter past between those at the full hour. All stored values within the
         imported intervals are removed if the gaps do not add up to more time then. That counts from
-        now on, or from the first imported value on if that is earlier.
+        the current hour on, or from the first imported value on if the import ends an hour or more
+        before it.
 
         Args:
             key: Key of the imported values.
@@ -464,9 +465,13 @@ class PredictionImportProvider(
             # A value that stays shortens the validity of the imported one before it.
             dropped = covered
 
-        # A gap between now and the first imported value is in the forecast, too. The past does not
-        # count: fewer gaps there do not make up for one ahead.
-        counted_from = min(starts[0], to_datetime().timestamp())
+        # A gap between now and the first imported value is in the forecast, too. What is before the
+        # current hour does not count: fewer gaps there do not make up for one ahead. The hour,
+        # because the optimization starts at the beginning of a slot of up to an hour. Stored values
+        # are valid for up to an hour, so removing them can leave a gap that long after the import.
+        hour = to_datetime().start_of("hour").timestamp()
+        reaches_forecast = hour < starts[-1] + interval.total_seconds() + 3600
+        counted_from = hour if reaches_forecast else starts[0]
 
         def covered_seconds(removed: np.ndarray) -> float:
             stamps = np.union1d(stored[~removed], starts)
