@@ -26,6 +26,7 @@ from akkudoktoreos.utils.datetimeutil import (
     Time,
     _parse_time_string,
     compare_datetimes,
+    duration_to_iso8601,
     hours_in_day,
     to_datetime,
     to_duration,
@@ -1465,6 +1466,30 @@ class TestToDuration:
         """Test ISO-8601 duration strings for various inputs."""
         assert to_duration(input_value, as_string=True) == expected
         assert to_duration(expected) == to_duration(input_value)
+
+    @pytest.mark.parametrize(
+        ("seconds", "iso"),
+        [
+            (0, "PT0S"),
+            (30, "PT30S"),
+            (-1, "-PT1S"),
+            (-30, "-PT30S"),
+            (-3600, "-PT1H"),
+            (-86400, "-P1D"),
+            (-93784, "-P1DT2H3M4S"),
+        ],
+    )
+    def test_duration_to_iso8601_signed_round_trip(self, seconds, iso):
+        """A negative duration uses one leading sign and round-trips.
+
+        Decomposing the signed total would give pendulum's mixed-sign ``P-1DT23H59M30S``,
+        which `to_duration` cannot read back. The worded form (e.g. "-30 seconds") stays
+        refused on purpose, see test_text_is_read_as_meant_or_refused.
+        """
+        duration = pendulum.duration(seconds=seconds)
+        assert duration_to_iso8601(duration) == iso
+        assert to_duration(iso).total_seconds() == float(seconds)
+        assert to_duration(duration, as_string=True) == iso
 
     # ------------------------------------------------------------------
     # Human readable (`as_string="human"`)

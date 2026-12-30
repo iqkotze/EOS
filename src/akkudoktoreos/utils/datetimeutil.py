@@ -1178,8 +1178,16 @@ def to_aware_iso_datetime(value: datetime.datetime | str, *, in_timezone: str) -
 
 # to duration helper
 def duration_to_iso8601(duration: pendulum.Duration) -> str:
-    """Convert pendulum.Duration to ISO-8601 duration string."""
+    """Convert pendulum.Duration to ISO-8601 duration string.
+
+    A negative duration is written with a single leading minus (e.g. ``-PT30S``), the form
+    `to_duration` reads back. Decomposing the signed total directly would yield a mixed-sign
+    string such as ``P-1DT23H59M30S`` that does not round-trip. Sub-second components are
+    truncated to whole seconds, as before.
+    """
     total_seconds = int(duration.total_seconds())
+    sign = "-" if total_seconds < 0 else ""
+    total_seconds = abs(total_seconds)
 
     days, rem = divmod(total_seconds, 86400)
     hours, rem = divmod(rem, 3600)
@@ -1203,7 +1211,7 @@ def duration_to_iso8601(duration: pendulum.Duration) -> str:
     elif len(parts) == 1:  # zero duration
         parts.append("T0S")
 
-    return "".join(parts)
+    return sign + "".join(parts)
 
 
 # Units of the duration strings EOS understands, in seconds.
@@ -1232,11 +1240,14 @@ def _parse_duration(text: str) -> Duration:
         ValueError: If the string is no duration.
     """
     try:
-        if text.startswith("P"):
-            parsed = pendulum.parse(text)
+        # An ISO-8601 duration, with an optional leading sign so that the negative form
+        # `duration_to_iso8601` writes (e.g. "-PT30S") round-trips. Pendulum parses only the
+        # unsigned body.
+        if text.startswith("P") or (text[:1] in "+-" and text[1:2] == "P"):
+            parsed = pendulum.parse(text.lstrip("+-"))
             if not isinstance(parsed, pendulum.Duration):
                 raise ValueError("No duration")
-            return parsed
+            return -parsed if text.startswith("-") else parsed
         if re.fullmatch(r"[+-]?\d+(\.\d+)?", text):
             return pendulum.duration(seconds=float(text))
         if clock := re.fullmatch(r"T?(\d{1,2}):([0-5]\d)(?::([0-5]\d(?:[.,]\d+)?))?", text):
